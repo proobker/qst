@@ -1,55 +1,37 @@
-"use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { ScrollText } from "lucide-react";
-import { useLocalApp } from "@/components/local-app-provider";
+import { getFeed, getFriendLeaderboard, getProfileSummary } from "@/lib/data";
 import { PostCard } from "@/components/post-card";
 import { AppRail } from "@/components/app-rail";
 import { FeedSkeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
-import { getFeed, getFriendLeaderboard, getProfileSummary } from "@/lib/local-db";
-import type { FeedPost, LeaderboardEntry, ProfileSummary } from "@/lib/types";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export default function FeedPage() {
-  const { user, dbVersion } = useLocalApp();
-  const [feed, setFeed] = useState<FeedPost[]>([]);
-  const [summary, setSummary] = useState<ProfileSummary | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+async function FeedContent() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void Promise.all([
-      getFeed(user.id),
-      getProfileSummary(user.id),
-      getFriendLeaderboard(user.id),
-    ]).then(([f, s, lb]) => {
-      if (cancelled) return;
-      setFeed(f);
-      setSummary(s);
-      setLeaderboard(lb);
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user, dbVersion]);
-
-  if (!user || loading) {
-    return <FeedSkeleton />;
+  if (!user) {
+    return null;
   }
 
-  const profile = summary?.profile ?? null;
+  const [feed, summary, leaderboard] = await Promise.all([
+    getFeed(user.id),
+    getProfileSummary(user.id),
+    getFriendLeaderboard(user.id),
+  ]);
+  const profile = summary.profile;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,40rem)_18rem] lg:justify-center">
       <div className="space-y-6">
         <PageHeader
           title="Feed"
-          subtitle="Quest completions from you and your local adventuring party. Approve or disapprove completions offline."
+          subtitle="Quest completions from you and your friends. Friends approve or disapprove; you can edit your own posts."
         />
 
         <div className="space-y-6">
@@ -79,5 +61,13 @@ export default function FeedPage() {
         <AppRail profile={profile} leaderboard={leaderboard} ctaHref="/discover" ctaLabel="Discover a quest" />
       ) : null}
     </div>
+  );
+}
+
+export default function FeedPage() {
+  return (
+    <Suspense fallback={<FeedSkeleton />}>
+      <FeedContent />
+    </Suspense>
   );
 }

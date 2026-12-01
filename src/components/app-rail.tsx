@@ -69,7 +69,7 @@ export function AppRail({ profile, leaderboard, ctaHref, ctaLabel, className }: 
                 <span className="w-4 shrink-0 text-center text-xs font-bold text-muted">{entry.rank}</span>
                 <Avatar name={entry.name} src={entry.avatar} size="sm" />
                 <Link
-                  href={`/profile?userId=${encodeURIComponent(entry.userId)}`}
+                  href={`/profile/${entry.userId}`}
                   className="min-w-0 flex-1 truncate text-sm font-medium text-foreground hover:text-primary"
                 >
                   {entry.name}

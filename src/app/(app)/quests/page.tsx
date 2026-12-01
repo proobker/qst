@@ -1,15 +1,14 @@
-"use client";
-
-import { useEffect, useState, useTransition } from "react";
-import { useLocalApp } from "@/components/local-app-provider";
+import { Suspense } from "react";
 import { QuestUploadForm } from "@/components/quest-upload-form";
 import { QuestListSkeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { Pill } from "@/components/ui/pill";
 import { Button } from "@/components/ui/button";
+import { abandonQuestAction } from "@/app/actions/quests";
 import { APPROVAL_THRESHOLD_PERCENT, MIN_FRIENDS_REQUIRED, QUEST_ACCEPT_DEADLINE_HOURS } from "@/lib/constants";
-import { abandonQuest, getFriendCount, listUserQuests } from "@/lib/local-db";
+import { getFriendCount, listUserQuests } from "@/lib/data";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type QuestRow = {
   id: string;
@@ -22,38 +21,27 @@ type QuestRow = {
   };
 };
 
-export default function QuestsPage() {
-  const { user, dbVersion } = useLocalApp();
-  const [quests, setQuests] = useState<QuestRow[]>([]);
-  const [friendCount, setFriendCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [pending, startTransition] = useTransition();
+async function QuestsContent() {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void Promise.all([listUserQuests(user.id), getFriendCount(user.id)]).then(([q, f]) => {
-      if (cancelled) return;
-      setQuests(q);
-      setFriendCount(f);
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user, dbVersion]);
-
-  if (!user || loading) {
-    return <QuestListSkeleton />;
+  if (!user) {
+    return null;
   }
 
+  const [quests, friendCount] = await Promise.all([
+    listUserQuests(user.id) as Promise<QuestRow[]>,
+    getFriendCount(user.id),
+  ]);
   const needsFriends = friendCount < MIN_FRIENDS_REQUIRED;
 
   return (
     <div className="space-y-6">
-      <PageHeader
+<PageHeader
         title="Active and completed quests"
-        subtitle={`Upload proof with the built-in photo editor so your party can verify your completion locally. Accepted quests expire after ${QUEST_ACCEPT_DEADLINE_HOURS} hours if not finished.`}
+        subtitle={`Upload proof with the built-in photo editor so friends can verify your completion. Accepted quests expire after ${QUEST_ACCEPT_DEADLINE_HOURS} hours if not finished.`}
       >
         {needsFriends ? (
           <p className="mt-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm text-accent">
@@ -83,25 +71,20 @@ export default function QuestsPage() {
               <div className="mt-4 grid gap-4">
                 <QuestUploadForm userQuestId={entry.id} />
 
-                <div className="rounded-lg border border-border p-3">
+                <form action={abandonQuestAction} className="rounded-lg border border-border p-3">
+                  <input type="hidden" name="userQuestId" value={entry.id} />
                   <p className="text-sm text-muted">
                     Not interested anymore? Abandoning removes this quest from your active queue.
                   </p>
-                  <Button
-                    type="button"
-                    variant="secondaryDanger"
-                    size="sm"
-                    disabled={pending}
-                    onClick={() => startTransition(() => void abandonQuest(user.id, entry.id))}
-                    className="mt-3"
-                  >
+                  <Button type="submit" variant="secondaryDanger" size="sm" className="mt-3">
                     Abandon quest
                   </Button>
-                </div>
+                </form>
               </div>
             ) : entry.status === "pending_approval" ? (
               <p className="mt-3 rounded-lg bg-accent/10 px-3 py-2 text-sm text-accent">
-                Pending approval — needs more than {APPROVAL_THRESHOLD_PERCENT}% of your friends to approve to award XP.
+                Pending approval — needs more than {APPROVAL_THRESHOLD_PERCENT}% of your friends to approve to
+                award XP.
               </p>
             ) : entry.status === "completed" ? (
               <p className="mt-3 rounded-lg bg-success/10 px-3 py-2 text-sm text-success">
@@ -116,5 +99,13 @@ export default function QuestsPage() {
         ))}
       </div>
     </div>
+  );
+}
+
+export default function QuestsPage() {
+  return (
+    <Suspense fallback={<QuestListSkeleton />}>
+      <QuestsContent />
+    </Suspense>
   );
 }

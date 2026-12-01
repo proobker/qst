@@ -1,10 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
-import { useLocalApp } from "@/components/local-app-provider";
-import { markNotificationsRead } from "@/lib/local-db";
+import { markAllNotificationsReadAction, markNotificationReadAction } from "@/app/actions/notifications";
 import { Notification } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -30,21 +28,6 @@ function notificationLink(notification: Notification): string {
 
 export function NotificationBell({ notifications, unreadCount }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
-  const router = useRouter();
-  const { user } = useLocalApp();
-
-  async function handleMarkAllRead() {
-    if (!user) return;
-    await markNotificationsRead(user.id);
-  }
-
-  async function handleNotificationClick(notification: Notification) {
-    setOpen(false);
-    if (user && !notification.read) {
-      await markNotificationsRead(user.id);
-    }
-    router.push(notificationLink(notification));
-  }
 
   return (
     <div className="relative">
@@ -74,13 +57,11 @@ export function NotificationBell({ notifications, unreadCount }: NotificationBel
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <h3 className="text-sm font-semibold text-foreground">Notifications</h3>
               {unreadCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={handleMarkAllRead}
-                  className="text-xs font-medium text-primary hover:text-primary-hover"
-                >
-                  Mark all read
-                </button>
+                <form action={markAllNotificationsReadAction}>
+                  <button type="submit" className="text-xs font-medium text-primary hover:text-primary-hover">
+                    Mark all read
+                  </button>
+                </form>
               ) : null}
             </div>
             <div className="max-h-80 overflow-y-auto">
@@ -88,20 +69,23 @@ export function NotificationBell({ notifications, unreadCount }: NotificationBel
                 <p className="px-4 py-6 text-center text-sm text-muted">No notifications yet.</p>
               ) : (
                 notifications.map((notification) => (
-                  <button
-                    key={notification.id}
-                    type="button"
-                    onClick={() => void handleNotificationClick(notification)}
-                    className={cn(
-                      "block w-full border-b border-border px-4 py-3 text-left text-sm transition hover:bg-surface-hover",
-                      !notification.read && "bg-primary/5",
-                    )}
-                  >
-                    <p className="text-foreground">{notification.message}</p>
-                    <p className="mt-1 text-xs text-muted">
-                      {new Date(notification.created_at).toLocaleString()}
-                    </p>
-                  </button>
+                  <form key={notification.id} action={markNotificationReadAction}>
+                    <input type="hidden" name="notificationId" value={notification.id} />
+                    <button
+                      type="submit"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "block w-full border-b border-border px-4 py-3 text-left text-sm transition hover:bg-surface-hover",
+                        !notification.read && "bg-primary/5",
+                      )}
+                    >
+                      <p className="text-foreground">{notification.message}</p>
+                      <p className="mt-1 text-xs text-muted">
+                        {new Date(notification.created_at).toLocaleString()}
+                      </p>
+                      <span className="sr-only">Go to {notificationLink(notification)}</span>
+                    </button>
+                  </form>
                 ))
               )}
             </div>

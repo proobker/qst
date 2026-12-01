@@ -1,46 +1,28 @@
-"use client";
-
-import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { useLocalApp } from "@/components/local-app-provider";
 import { QuestCalendar } from "@/components/quest-calendar";
-import { Spinner } from "@/components/ui/spinner";
-import { getMonthlyQuestCalendar } from "@/lib/local-db";
-import type { MonthlyQuestCalendar } from "@/lib/types";
+import { getMonthlyQuestCalendar } from "@/lib/data";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-function StreakContent() {
-  const searchParams = useSearchParams();
-  const { user, dbVersion } = useLocalApp();
-  const month = searchParams.get("month") ?? undefined;
-  const day = searchParams.get("day") ?? undefined;
-  const [calendar, setCalendar] = useState<MonthlyQuestCalendar | null>(null);
+export const dynamic = "force-dynamic";
 
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void getMonthlyQuestCalendar(user.id, { month, day }).then((cal) => {
-      if (!cancelled) setCalendar(cal);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [user, month, day, dbVersion]);
+export default async function StreakPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string; day?: string }>;
+}) {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  if (!user || !calendar) {
-    return (
-      <div className="flex justify-center py-12">
-        <Spinner />
-      </div>
-    );
+  if (!user) {
+    return null;
   }
 
-  return <QuestCalendar calendar={calendar} />;
-}
+  const params = await searchParams;
+  const calendar = await getMonthlyQuestCalendar(user.id, {
+    month: params.month,
+    day: params.day,
+  });
 
-export default function StreakPage() {
-  return (
-    <Suspense fallback={<div className="flex justify-center py-12"><Spinner /></div>}>
-      <StreakContent />
-    </Suspense>
-  );
+  return <QuestCalendar calendar={calendar} />;
 }

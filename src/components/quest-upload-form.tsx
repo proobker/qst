@@ -2,40 +2,18 @@
 
 import { useRef, useState, useTransition } from "react";
 import { ImagePlus } from "lucide-react";
-import { useLocalApp } from "@/components/local-app-provider";
+import { uploadQuestCompletionAction } from "@/app/actions/quests";
 import { ImageEditor } from "@/components/image-editor";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
-import { submitQuestProof } from "@/lib/local-db";
 
 type QuestUploadFormProps = {
   userQuestId: string;
 };
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("Failed to read image"));
-    reader.readAsDataURL(file);
-  });
-}
-
-function makeFallbackProofSvg(caption: string): string {
-  const safe = caption.slice(0, 48).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
-    <rect width="800" height="500" fill="#0f172a"/>
-    <circle cx="400" cy="210" r="70" fill="#6366f1" fill-opacity="0.25"/>
-    <text x="400" y="220" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="36" font-weight="700">QUEST PROOF</text>
-    <text x="400" y="290" text-anchor="middle" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="20">${safe}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
 export function QuestUploadForm({ userQuestId }: QuestUploadFormProps) {
-  const { user } = useLocalApp();
   const { toast } = useToast();
   const [caption, setCaption] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -55,21 +33,22 @@ export function QuestUploadForm({ userQuestId }: QuestUploadFormProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
     if (!caption.trim()) {
       toast("Please add a caption.", "error");
       return;
     }
 
     startTransition(async () => {
+      const formData = new FormData();
+      formData.set("userQuestId", userQuestId);
+      formData.set("caption", caption.trim());
+      const file = editedFile ?? selectedFile;
+      if (file) {
+        formData.set("image", file);
+      }
       try {
-        const file = editedFile ?? selectedFile;
-        const imageDataUrl = file ? await readFileAsDataUrl(file) : makeFallbackProofSvg(caption.trim());
-        await submitQuestProof(user.id, userQuestId, {
-          caption: caption.trim(),
-          imageDataUrl,
-        });
-        toast("Proof saved locally! Party review in progress...", "success");
+        await uploadQuestCompletionAction(formData);
+        toast("Quest completion uploaded!", "success");
         setCaption("");
         setSelectedFile(null);
         setEditedFile(null);
@@ -105,18 +84,18 @@ export function QuestUploadForm({ userQuestId }: QuestUploadFormProps) {
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border px-3 py-4 text-sm text-muted transition hover:border-primary hover:text-primary"
         >
           <ImagePlus size={18} />
-          {editedFile || selectedFile ? "Change & edit photo" : "Choose photo to edit (optional offline)"}
+          {editedFile || selectedFile ? "Change & edit photo" : "Choose photo to edit"}
         </button>
 
         {(editedFile || selectedFile) && (
           <p className="text-xs text-success">
-            {editedFile ? "Edited photo ready" : `Selected: ${selectedFile?.name}`}
+            ✓ {(editedFile ?? selectedFile)?.name} ready to upload
           </p>
         )}
 
         <Button type="submit" disabled={pending} className="w-full">
           {pending ? <Spinner size="sm" /> : null}
-          {pending ? "Saving..." : "Submit completion"}
+          {pending ? "Uploading..." : "Upload completion"}
         </Button>
       </form>
 
@@ -125,9 +104,9 @@ export function QuestUploadForm({ userQuestId }: QuestUploadFormProps) {
         onClose={() => setEditorOpen(false)}
         initialFile={selectedFile}
         title="Edit quest photo"
-        onSave={(file) => {
+        onSave={async (file) => {
           setEditedFile(file);
-          setEditorOpen(false);
+          toast("Photo edited and ready to upload.", "success");
         }}
       />
     </>

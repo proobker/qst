@@ -3,16 +3,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useTransition } from "react";
-import { Pencil, ThumbsDown, ThumbsUp } from "lucide-react";
-import { useLocalApp } from "@/components/local-app-provider";
+import { Pencil, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { updatePostImageAction, rollbackPostEditAction } from "@/app/actions/posts";
+import { approvePostAction, disapprovePostAction } from "@/app/actions/social";
 import { Avatar } from "@/components/avatar";
 import { ImageEditor } from "@/components/image-editor";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/components/ui/toast";
-import { updatePostImage, voteOnPost } from "@/lib/local-db";
 import { FeedPost } from "@/lib/types";
+import type { ImageEditSettings } from "@/lib/image-editor";
 import { cn } from "@/lib/utils";
 
 type PostCardProps = {
@@ -20,34 +21,23 @@ type PostCardProps = {
   currentUserId?: string;
 };
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("Failed to read image"));
-    reader.readAsDataURL(file);
-  });
-}
-
 export function PostCard({ post, currentUserId }: PostCardProps) {
-  const { user: activeUser } = useLocalApp();
   const { toast } = useToast();
   const [editorOpen, setEditorOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const owner = post.users;
+  const user = post.users;
   const quest = post.quests;
   const isOwner = currentUserId === post.user_id;
-  const profileHref = isOwner
-    ? "/profile"
-    : `/profile?userId=${encodeURIComponent(owner?.id ?? post.user_id)}`;
 
-  function handleEditSave(file: File) {
-    if (!activeUser) return;
+  function handleEditSave(file: File, metadata: ImageEditSettings) {
     startTransition(async () => {
+      const formData = new FormData();
+      formData.set("postId", post.id);
+      formData.set("image", file);
+      formData.set("editMetadata", JSON.stringify(metadata));
       try {
-        const dataUrl = await readFileAsDataUrl(file);
-        await updatePostImage(activeUser.id, post.id, dataUrl);
-        toast("Post updated locally!", "success");
+        await updatePostImageAction(formData);
+        toast("Post updated!", "success");
         setEditorOpen(false);
       } catch {
         toast("Failed to update post.", "error");
@@ -55,10 +45,16 @@ export function PostCard({ post, currentUserId }: PostCardProps) {
     });
   }
 
-  function handleVote(approve: boolean) {
-    if (!activeUser) return;
+  function handleRollback() {
     startTransition(async () => {
-      await voteOnPost(activeUser.id, post.id, approve);
+      const formData = new FormData();
+      formData.set("postId", post.id);
+      try {
+        await rollbackPostEditAction(formData);
+        toast("Post restored to previous version.", "success");
+      } catch {
+        toast("Rollback failed.", "error");
+      }
     });
   }
 
@@ -66,15 +62,15 @@ export function PostCard({ post, currentUserId }: PostCardProps) {
     <>
       <Card className="overflow-hidden">
         <div className="flex items-center gap-3 px-4 py-3">
-          <Link href={profileHref}>
-            <Avatar name={owner?.name ?? "User"} src={owner?.avatar} size="sm" />
+          <Link href={`/profile/${user?.id ?? post.user_id}`}>
+            <Avatar name={user?.name ?? "User"} src={user?.avatar} size="sm" />
           </Link>
           <div className="min-w-0 flex-1">
             <Link
-              href={profileHref}
+              href={`/profile/${user?.id ?? post.user_id}`}
               className="text-sm font-semibold text-foreground hover:text-primary"
             >
-              {owner?.name ?? "Unknown user"}
+              {user?.name ?? "Unknown user"}
             </Link>
             {quest ? (
               <p className="truncate text-xs text-muted">
@@ -114,7 +110,7 @@ export function PostCard({ post, currentUserId }: PostCardProps) {
           </p>
 
           <p className="text-sm leading-relaxed text-foreground">
-            <span className="mr-2 font-semibold">{owner?.name ?? "User"}</span>
+            <span className="mr-2 font-semibold">{user?.name ?? "User"}</span>
             {post.caption}
           </p>
 
@@ -129,37 +125,50 @@ export function PostCard({ post, currentUserId }: PostCardProps) {
                 <Pencil size={14} />
                 Edit post
               </Button>
+              {post.edit_count > 0 ? (
+                <Button
+                  variant="accent"
+                  size="sm"
+                  onClick={handleRollback}
+                  disabled={pending}
+                >
+                  <RotateCcw size={14} />
+                  Rollback
+                </Button>
+              ) : null}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => handleVote(true)}
-                className={cn(
-                  "flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition",
-                  post.votedByUser === true
-                    ? "bg-success/20 text-success"
-                    : "border border-border text-muted hover:border-success hover:text-success",
-                )}
-              >
-                <ThumbsUp size={16} />
-                Approve
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => handleVote(false)}
-                className={cn(
-                  "flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition",
-                  post.votedByUser === false
-                    ? "bg-danger/20 text-danger"
-                    : "border border-border text-muted hover:border-danger hover:text-danger",
-                )}
-              >
-                <ThumbsDown size={16} />
-                Disapprove
-              </button>
+              <form action={approvePostAction}>
+                <input type="hidden" name="postId" value={post.id} />
+                <button
+                  type="submit"
+                  className={cn(
+                    "flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition",
+                    post.votedByUser === true
+                      ? "bg-success/20 text-success"
+                      : "border border-border text-muted hover:border-success hover:text-success",
+                  )}
+                >
+                  <ThumbsUp size={16} />
+                  Approve
+                </button>
+              </form>
+              <form action={disapprovePostAction}>
+                <input type="hidden" name="postId" value={post.id} />
+                <button
+                  type="submit"
+                  className={cn(
+                    "flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition",
+                    post.votedByUser === false
+                      ? "bg-danger/20 text-danger"
+                      : "border border-border text-muted hover:border-danger hover:text-danger",
+                  )}
+                >
+                  <ThumbsDown size={16} />
+                  Disapprove
+                </button>
+              </form>
             </div>
           )}
         </div>

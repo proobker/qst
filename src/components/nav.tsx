@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { CalendarDays, Compass, Flag, LogOut, ScrollText, UserRound, Users } from "lucide-react";
-import { signOutLocal } from "@/lib/local-db";
+import { signOutAction } from "@/app/actions/auth";
 import { Logo } from "@/components/logo";
 import { NotificationBell } from "@/components/notification-bell";
 import { Notification } from "@/lib/types";
@@ -16,11 +16,6 @@ type AppNavProps = {
 
 export function AppNav({ notifications, unreadCount }: AppNavProps) {
   const pathname = usePathname();
-  const router = useRouter();
-  const handleSignOut = async () => {
-    await signOutLocal();
-    router.push("/");
-  };
   const links = [
     { href: "/discover", label: "Discover", icon: Compass },
     { href: "/quests", label: "Quest", icon: Flag },
@@ -56,23 +51,25 @@ export function AppNav({ notifications, unreadCount }: AppNavProps) {
           </nav>
           <div className="flex items-center gap-2">
             <NotificationBell notifications={notifications} unreadCount={unreadCount} />
-            <button
-              type="button"
-              onClick={handleSignOut}
-              aria-label="Switch profile"
-              className="inline-flex size-11 items-center justify-center rounded-full border border-border text-muted transition hover:border-primary hover:text-primary sm:hidden"
-            >
-              <LogOut size={18} />
-              <span className="sr-only">Switch profile</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="hidden items-center gap-2 rounded-full border border-border px-3 py-1.5 text-sm font-medium text-muted transition hover:border-primary hover:text-primary sm:inline-flex"
-            >
-              <LogOut size={14} />
-              Switch profile
-            </button>
+            <form action={signOutAction} className="sm:hidden">
+              <button
+                type="submit"
+                aria-label="Sign out"
+                className="inline-flex size-11 items-center justify-center rounded-full border border-border text-muted transition hover:border-primary hover:text-primary"
+              >
+                <LogOut size={18} />
+                <span className="sr-only">Sign out</span>
+              </button>
+            </form>
+            <form action={signOutAction} className="hidden sm:block">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-2 rounded-full border border-border px-3 py-1.5 text-sm font-medium text-muted transition hover:border-primary hover:text-primary"
+              >
+                <LogOut size={14} />
+                Sign out
+              </button>
+            </form>
           </div>
         </div>
         <nav className="mx-auto hidden max-w-6xl flex-wrap items-center gap-2 px-4 pb-3 sm:flex lg:hidden">

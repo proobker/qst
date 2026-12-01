@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { motion, useMotionValue, useTransform, PanInfo } from "framer-motion";
 import { Check, X } from "lucide-react";
-import { useLocalApp } from "@/components/local-app-provider";
-import { swipeQuest } from "@/lib/local-db";
+import { useRouter } from "next/navigation";
+import { swipeLeftAction, swipeRightAction } from "@/app/actions/quests";
 import { useToast } from "@/components/ui/toast";
 import { Spinner } from "@/components/ui/spinner";
 import { Pill } from "@/components/ui/pill";
@@ -64,7 +64,7 @@ function PreparingCard() {
 }
 
 export function QuestSwipeDeck({ quests }: QuestSwipeDeckProps) {
-  const { user } = useLocalApp();
+  const router = useRouter();
   const [swipedQuestIds, setSwipedQuestIds] = useState<string[]>([]);
   const deck = useMemo(
     () => quests.filter((entry) => !swipedQuestIds.includes(entry.userQuestId)),
@@ -103,16 +103,23 @@ export function QuestSwipeDeck({ quests }: QuestSwipeDeckProps) {
       setExitDirection(direction);
       startTransition(async () => {
         try {
-          if (!user) return;
-          await swipeQuest(user.id, userQuestId, direction === "right" ? "accept" : "reject");
-          toast(direction === "right" ? "Quest accepted!" : "Quest skipped", "success");
+          if (direction === "right") {
+            await swipeRightAction(userQuestId);
+          } else {
+            await swipeLeftAction(userQuestId);
+          }
 
+          const remainingDeck = deck.filter((entry) => entry.userQuestId !== userQuestId);
           setSwipedQuestIds((current) =>
             current.includes(userQuestId) ? current : [...current, userQuestId],
           );
           x.set(0);
           setDragX(0);
           setExitDirection(null);
+
+          if (remainingDeck.length === 0) {
+            router.refresh();
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : "Something went wrong.";
           toast(message, "error");
@@ -122,7 +129,7 @@ export function QuestSwipeDeck({ quests }: QuestSwipeDeckProps) {
         }
       });
     },
-    [exitDirection, pending, toast, user, userQuestId, x],
+    [deck, exitDirection, pending, router, toast, userQuestId, x],
   );
 
   function handleDragEnd(_: unknown, info: PanInfo) {

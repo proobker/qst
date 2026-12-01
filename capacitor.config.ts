@@ -3,7 +3,12 @@ import type { CapacitorConfig } from "@capacitor/cli";
 const config: CapacitorConfig = {
   appId: "app.qst.mobile",
   appName: "qst",
-  webDir: "out",
+  webDir: "public",
+  server: {
+    url: "https://qst-kappa.vercel.app",
+    cleartext: false,
+    errorPath: "offline.html",
+  },
   plugins: {
     SplashScreen: {
       launchAutoHide: true,
