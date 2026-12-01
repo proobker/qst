@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { CapacitorAppBridge } from "@/components/capacitor-app-bridge";
-import { OfflineScreen } from "@/components/offline-screen";
+import { LocalAppProvider } from "@/components/local-app-provider";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import "./globals.css";
 
@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "qst",
-  description: "Real-life adventure RPG powered by AI quests",
+  description: "Offline-first real-life adventure RPG powered by local AI",
   icons: {
     icon: "/logo.svg",
     apple: "/logo.svg",
@@ -47,8 +47,7 @@ export default function RootLayout({
       <body className="min-h-full">
         <CapacitorAppBridge />
         <ServiceWorkerRegister />
-        <OfflineScreen />
-        {children}
+        <LocalAppProvider>{children}</LocalAppProvider>
       </body>
     </html>
   );

@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
-import { addHobbyAction } from "@/app/actions/onboarding";
+import { addCustomHobby as addCustomHobbyLocal } from "@/lib/local-db";
 import { HOBBY_CATEGORIES } from "@/lib/constants";
 import { validateCustomHobbyName } from "@/lib/hobby-validation";
 
@@ -45,7 +44,6 @@ function groupHobbies(hobbies: Hobby[]): Array<{ category: string; items: Hobby[
 }
 
 export function HobbyPicker({ hobbies, defaultSelectedIds }: HobbyPickerProps) {
-  const router = useRouter();
   const [query, setQuery] = useState("");
   const [customName, setCustomName] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set(defaultSelectedIds));
@@ -85,7 +83,7 @@ export function HobbyPicker({ hobbies, defaultSelectedIds }: HobbyPickerProps) {
 
     setError(null);
     startTransition(async () => {
-      const result = await addHobbyAction(validation.name);
+      const result = await addCustomHobbyLocal(validation.name);
       if (!result.ok) {
         setError(result.message ?? "Could not add hobby.");
         return;
@@ -93,7 +91,6 @@ export function HobbyPicker({ hobbies, defaultSelectedIds }: HobbyPickerProps) {
 
       setCustomName("");
       setSelectedIds((current) => new Set([...current, result.hobby.id]));
-      router.refresh();
     });
   };
 

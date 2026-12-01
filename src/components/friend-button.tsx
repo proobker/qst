@@ -1,10 +1,14 @@
+"use client";
+
+import { useTransition } from "react";
+import { useLocalApp } from "@/components/local-app-provider";
 import {
-  acceptFriendRequestAction,
-  cancelFriendRequestAction,
-  rejectFriendRequestAction,
-  removeFriendAction,
-  sendFriendRequestAction,
-} from "@/app/actions/friends";
+  acceptFriendRequest,
+  cancelFriendRequest,
+  rejectFriendRequest,
+  removeFriend,
+  sendFriendRequest,
+} from "@/lib/local-db";
 import { FriendStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -17,57 +21,77 @@ type FriendButtonProps = {
 };
 
 export function FriendButton({ friendId, status, requestId, className }: FriendButtonProps) {
+  const { user } = useLocalApp();
+  const [pending, startTransition] = useTransition();
+
+  if (!user) return null;
+
   if (status === "friends") {
     return (
-      <form action={removeFriendAction}>
-        <input type="hidden" name="friendId" value={friendId} />
-        <Button
-          variant="secondaryDanger"
-          size="sm"
-          className={cn("min-h-11", className)}
-        >
-          Remove friend
-        </Button>
-      </form>
+      <Button
+        type="button"
+        variant="secondaryDanger"
+        size="sm"
+        disabled={pending}
+        onClick={() => startTransition(() => void removeFriend(user.id, friendId))}
+        className={cn("min-h-11", className)}
+      >
+        Remove friend
+      </Button>
     );
   }
 
   if (status === "pending_sent" && requestId) {
     return (
-      <form action={cancelFriendRequestAction}>
-        <input type="hidden" name="requestId" value={requestId} />
-        <Button variant="accent" size="sm" className={cn("min-h-11", className)}>
-          Request sent
-        </Button>
-      </form>
+      <Button
+        type="button"
+        variant="accent"
+        size="sm"
+        disabled={pending}
+        onClick={() => startTransition(() => void cancelFriendRequest(user.id, requestId))}
+        className={cn("min-h-11", className)}
+      >
+        Request sent
+      </Button>
     );
   }
 
   if (status === "pending_received" && requestId) {
     return (
       <div className={cn("flex gap-2", className)}>
-        <form action={acceptFriendRequestAction}>
-          <input type="hidden" name="requestId" value={requestId} />
-          <Button variant="success" size="sm" className="min-h-11">
-            Accept
-          </Button>
-        </form>
-        <form action={rejectFriendRequestAction}>
-          <input type="hidden" name="requestId" value={requestId} />
-          <Button variant="secondaryDanger" size="sm" className="min-h-11">
-            Decline
-          </Button>
-        </form>
+        <Button
+          type="button"
+          variant="success"
+          size="sm"
+          disabled={pending}
+          onClick={() => startTransition(() => void acceptFriendRequest(user.id, requestId))}
+          className="min-h-11"
+        >
+          Accept
+        </Button>
+        <Button
+          type="button"
+          variant="secondaryDanger"
+          size="sm"
+          disabled={pending}
+          onClick={() => startTransition(() => void rejectFriendRequest(user.id, requestId))}
+          className="min-h-11"
+        >
+          Decline
+        </Button>
       </div>
     );
   }
 
   return (
-    <form action={sendFriendRequestAction}>
-      <input type="hidden" name="friendId" value={friendId} />
-      <Button size="sm" className={cn("min-h-11", className)}>
-        Add friend
-      </Button>
-    </form>
+    <Button
+      type="button"
+      size="sm"
+      disabled={pending}
+      onClick={() => startTransition(() => void sendFriendRequest(user.id, friendId))}
+      className={cn("min-h-11", className)}
+    >
+      Add friend
+    </Button>
   );
 }

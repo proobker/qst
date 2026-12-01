@@ -9,8 +9,9 @@ import {
   useState,
   useTransition,
 } from "react";
-import { dismissLevelUpAction, getPendingLevelUpAction } from "@/app/actions/level-up";
+import { useLocalApp } from "@/components/local-app-provider";
 import { LevelUpOverlayPortal } from "@/components/level-up-overlay";
+import { dismissLevelUp, getPendingLevelUp } from "@/lib/local-db";
 import type { LevelUpCelebration } from "@/lib/level-up";
 
 type LevelUpContextValue = {
@@ -27,6 +28,7 @@ type LevelUpProviderProps = {
 };
 
 export function LevelUpProvider({ children, initialCelebration = null }: LevelUpProviderProps) {
+  const { user, dbVersion } = useLocalApp();
   const [celebration, setCelebration] = useState<LevelUpCelebration | null>(initialCelebration);
   const [pending, startTransition] = useTransition();
   const shownIds = useRef(new Set<string>());
@@ -46,18 +48,22 @@ export function LevelUpProvider({ children, initialCelebration = null }: LevelUp
   }, []);
 
   const pollPending = useCallback(async () => {
-    if (celebration || pending) {
+    if (!user || celebration || pending) {
       return;
     }
     try {
-      const next = await getPendingLevelUpAction();
+      const next = await getPendingLevelUp(user.id);
       if (next && !shownIds.current.has(next.notificationId)) {
         celebrate(next);
       }
     } catch {
       /* ignore polling errors */
     }
-  }, [celebration, celebrate, pending]);
+  }, [user, celebration, celebrate, pending]);
+
+  useEffect(() => {
+    void pollPending();
+  }, [dbVersion, pollPending]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -69,14 +75,15 @@ export function LevelUpProvider({ children, initialCelebration = null }: LevelUp
   }, [pollPending]);
 
   const handleDismiss = useCallback(() => {
-    if (!celebration) {
+    if (!celebration || !user) {
       return;
     }
     const notificationId = celebration.notificationId;
     setCelebration(null);
     startTransition(async () => {
       try {
-        const next = await dismissLevelUpAction(notificationId);
+        await dismissLevelUp(user.id, notificationId);
+        const next = await getPendingLevelUp(user.id);
         if (next && !shownIds.current.has(next.notificationId)) {
           celebrate(next);
         }
@@ -84,7 +91,7 @@ export function LevelUpProvider({ children, initialCelebration = null }: LevelUp
         /* ignore */
       }
     });
-  }, [celebration, celebrate]);
+  }, [celebration, celebrate, user]);
 
   return (
     <LevelUpContext.Provider value={{ celebrate }}>

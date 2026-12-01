@@ -1,96 +1,113 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Suspense } from "react";
+import { useLocalApp } from "@/components/local-app-provider";
+import { LocalAiBanner } from "@/components/local-ai-banner";
 import { QuestSwipeDeck } from "@/components/quest-swipe-deck";
 import { AppRail } from "@/components/app-rail";
 import { DiscoverSkeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonVariants } from "@/components/ui/button";
-import { isGeminiInCooldown, getGeminiCooldownRemainingMs } from "@/lib/ai";
-import { getGeminiApiKey } from "@/lib/env";
 import { MIN_FRIENDS_REQUIRED } from "@/lib/constants";
-import { getDiscoveryQuest, getFriendCount, getFriendLeaderboard, getOnboardingState, getProfileSummary } from "@/lib/data";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  getDiscoveryQuest,
+  getFriendCount,
+  getFriendLeaderboard,
+  getOnboardingState,
+  getProfileSummary,
+  type DiscoveryAssignment,
+} from "@/lib/local-db";
+import type { LeaderboardEntry, ProfileSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export const dynamic = "force-dynamic";
+export default function DiscoverPage() {
+  const { user, dbVersion } = useLocalApp();
+  const [loading, setLoading] = useState(true);
+  const [onboardingComplete, setOnboardingComplete] = useState(false);
+  const [friendCount, setFriendCount] = useState(0);
+  const [assignments, setAssignments] = useState<DiscoveryAssignment[]>([]);
+  const [modelUsed, setModelUsed] = useState("local-procedural-v1");
+  const [summary, setSummary] = useState<ProfileSummary | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
 
-async function DiscoverContent() {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
 
-  if (!user) {
-    return null;
+    void (async () => {
+      try {
+        const [onboarding, fCount] = await Promise.all([
+          getOnboardingState(user.id),
+          getFriendCount(user.id),
+        ]);
+        if (cancelled) return;
+        setOnboardingComplete(onboarding.complete);
+        setFriendCount(fCount);
+
+        if (!onboarding.complete || fCount < MIN_FRIENDS_REQUIRED) {
+          return;
+        }
+
+        const [discovery, profSummary, lb] = await Promise.all([
+          getDiscoveryQuest(user.id),
+          getProfileSummary(user.id),
+          getFriendLeaderboard(user.id),
+        ]);
+        if (cancelled) return;
+        setAssignments(discovery.assignments);
+        setModelUsed(discovery.model);
+        setSummary(profSummary);
+        setLeaderboard(lb);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, dbVersion]);
+
+  if (!user || loading) {
+    return <DiscoverSkeleton />;
   }
 
-  const onboarding = await getOnboardingState(user.id);
-  if (!onboarding.complete) {
+  if (!onboardingComplete) {
     return (
-      <div className="rounded-xl border border-accent/40 bg-accent/10 p-6">
-        <h1 className="text-xl font-semibold text-accent">Finish onboarding first</h1>
-        <p className="mt-2 text-sm text-muted">
-          We need your hobbies and location to generate relevant real-world quests.
-        </p>
-        <Link href="/onboarding" className={cn(buttonVariants({ size: "md" }), "mt-4")}>
-          Complete onboarding
-        </Link>
+      <div className="space-y-4">
+        <LocalAiBanner />
+        <div className="rounded-xl border border-accent/40 bg-accent/10 p-6">
+          <h1 className="text-xl font-semibold text-accent">Finish onboarding first</h1>
+          <p className="mt-2 text-sm text-muted">
+            Choose your hobbies and location so local AI can generate relevant real-world quests.
+          </p>
+          <Link href="/onboarding" className={cn(buttonVariants({ size: "md" }), "mt-4")}>
+            Complete onboarding
+          </Link>
+        </div>
       </div>
     );
   }
 
-  const friendCount = await getFriendCount(user.id);
   if (friendCount < MIN_FRIENDS_REQUIRED) {
     return (
-      <div className="rounded-xl border border-accent/40 bg-accent/10 p-6">
-        <h1 className="text-xl font-semibold text-accent">Add a friend first</h1>
-        <p className="mt-2 text-sm text-muted">
-          You need at least {MIN_FRIENDS_REQUIRED} friend before you can discover quests. Friends also verify your
-          completions in the feed.
-        </p>
-        <Link href="/friends?tab=find" className={cn(buttonVariants({ size: "md" }), "mt-4")}>
-          Find friends
-        </Link>
+      <div className="space-y-4">
+        <LocalAiBanner />
+        <div className="rounded-xl border border-accent/40 bg-accent/10 p-6">
+          <h1 className="text-xl font-semibold text-accent">Add a friend first</h1>
+          <p className="mt-2 text-sm text-muted">
+            You need at least {MIN_FRIENDS_REQUIRED} party member before you can discover quests. Companions verify
+            your completions locally in the feed.
+          </p>
+          <Link href="/friends?tab=find" className={cn(buttonVariants({ size: "md" }), "mt-4")}>
+            Find companions
+          </Link>
+        </div>
       </div>
     );
   }
 
-  const hasGeminiKey = Boolean(getGeminiApiKey());
-  const [discovery, summary, leaderboard] = await Promise.all([
-    getDiscoveryQuest(user.id),
-    getProfileSummary(user.id),
-    getFriendLeaderboard(user.id),
-  ]);
-  const { assignments, error } = discovery;
-  const profile = summary.profile;
-
-  if (assignments.length === 0) {
-    console.error("[DiscoverPage] No quest assignment:", error ?? "unknown");
-    return (
-      <div className="rounded-xl border border-border bg-surface p-6">
-        <h1 className="text-xl font-semibold text-foreground">Could not load a quest</h1>
-        {!hasGeminiKey ? (
-          <p className="mt-2 text-sm text-muted">
-            Add <code className="text-primary">GOOGLE_GEMINI_API_KEY=your_key</code> to{" "}
-            <code className="text-primary">.env.local</code>, then restart{" "}
-            <code className="text-primary">npm run dev</code>.
-          </p>
-        ) : error === "rate_limited" ? (
-          <p className="mt-2 text-sm text-muted">
-            Gemini free-tier quota is exhausted (HTTP 429). Wait a few minutes and reduce rapid swipes/refreshes
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-muted">
-            Gemini or the database failed. Check your terminal for{" "}
-            <code className="text-primary">[Gemini]</code> logs.
-          </p>
-        )}
-        <Link href="/discover" className={cn(buttonVariants({ size: "md" }), "mt-4")}>
-          Try again
-        </Link>
-      </div>
-    );
-  }
   const questStack = assignments.map((assignment) => ({
     userQuestId: assignment.id,
     quest: {
@@ -105,35 +122,22 @@ async function DiscoverContent() {
     },
   }));
 
-  const geminiCooldown = isGeminiInCooldown();
-  const cooldownMinutes = Math.ceil(getGeminiCooldownRemainingMs() / 60_000);
+  const profile = summary?.profile ?? null;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-      <div className="space-y-4 sm:space-y-6">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,40rem)_18rem] lg:justify-center">
+      <div className="space-y-5">
         <PageHeader
-          title="Discover a quest"
-          subtitle="Swipe right to accept, left to reject. Drag the card or use arrow keys."
-        >
-          {geminiCooldown ? (
-            <p className="mt-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">
-              Gemini quota is resting (~{cooldownMinutes} min). Quests use the offline builder until API limits reset.
-            </p>
-          ) : null}
-        </PageHeader>
+          title="Discover"
+          subtitle={`Generated offline via ${modelUsed}. Swipe right to accept or left to skip.`}
+        />
+        <LocalAiBanner />
         <QuestSwipeDeck quests={questStack} />
       </div>
+
       {profile ? (
-        <AppRail profile={profile} leaderboard={leaderboard} ctaHref="/quests" ctaLabel="View my quests" />
+        <AppRail profile={profile} leaderboard={leaderboard} ctaHref="/quests" ctaLabel="Active quests" />
       ) : null}
     </div>
-  );
-}
-
-export default function DiscoverPage() {
-  return (
-    <Suspense fallback={<DiscoverSkeleton />}>
-      <DiscoverContent />
-    </Suspense>
   );
 }
